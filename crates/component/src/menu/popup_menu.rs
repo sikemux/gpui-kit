@@ -1192,6 +1192,23 @@ impl PopupMenu {
         Some(icon.small())
     }
 
+    /// Whether each item keeps a column for icons: only the rows between two separators where
+    /// some row has an icon do, and a section's label never does.
+    fn section_icons(&self) -> Vec<bool> {
+        let mut columns = Vec::with_capacity(self.menu_items.len());
+        for section in self.menu_items.split_inclusive(|item| item.is_separator()) {
+            let has_icon = section
+                .iter()
+                .any(|item| item.has_left_icon(self.check_side));
+            columns.extend(
+                section
+                    .iter()
+                    .map(|item| has_icon && !matches!(item, PopupMenuItem::Label(_))),
+            );
+        }
+        columns
+    }
+
     #[inline]
     fn max_width(&self) -> Pixels {
         self.max_width.unwrap_or(px(500.))
@@ -1481,14 +1498,10 @@ impl Render for PopupMenu {
             window_half_height.min(px(450.))
         });
 
-        let has_left_icon = self
-            .menu_items
-            .iter()
-            .any(|item| item.has_left_icon(self.check_side));
-
+        let section_icons = self.section_icons();
         let max_width = self.max_width();
         let options = RenderOptions {
-            has_left_icon,
+            has_left_icon: false,
             check_side: self.check_side,
             radius: cx.theme().radius.min(px(8.)),
         };
@@ -1529,7 +1542,13 @@ impl Render for PopupMenu {
                             .enumerate()
                             // Ignore last separator
                             .filter(|(ix, item)| !(*ix + 1 == items_count && item.is_separator()))
-                            .map(|(ix, item)| self.render_item(ix, item, options, window, cx)),
+                            .map(|(ix, item)| {
+                                let options = RenderOptions {
+                                    has_left_icon: section_icons[ix],
+                                    ..options
+                                };
+                                self.render_item(ix, item, options, window, cx)
+                            }),
                     )
                     .on_prepaint(move |bounds, _, cx| view.update(cx, |r, _| r.bounds = bounds)),
             )

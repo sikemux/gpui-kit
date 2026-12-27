@@ -12,11 +12,14 @@ use crate::{
 use gpui::{
     App, AppContext, Bounds, Context, DefiniteLength, DispatchPhase, ElementId, Entity,
     FocusHandle, GlobalElementId, InteractiveElement, IntoElement, MouseMoveEvent,
-    ParentElement as _, Pixels, Render, RenderOnce, Styled, WeakFocusHandle, Window, canvas, div,
-    prelude::FluentBuilder as _,
+    ParentElement as _, Pixels, Render, RenderOnce, Styled, WeakFocusHandle, Window, canvas,
+    deferred, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{TextSelection, TextSelectionScopeId, motion::Presence};
 use std::{any::TypeId, cell::Cell, rc::Rc};
+
+/// Above dialogs, sheets and popups an app or this crate defers, below tooltips.
+const TOAST_PRIORITY: usize = gpui_base::POPUP_PRIORITY + 1;
 
 pub(crate) fn init(cx: &mut App) {
     gpui_base::Root::register_plugin::<WindowState>(cx, WindowState::new);
@@ -183,26 +186,34 @@ impl WindowState {
             _ => (None, None, None, None),
         };
 
+        let notification = root.read(cx).notification.clone();
+        if notification.read(cx).notifications().is_empty() {
+            return None;
+        }
+
         // Keep toasts out from under the system bars and the on-screen keyboard.
         let safe_insets = window_border::window_safe_insets(window);
 
         Some(
-            div()
-                .absolute()
-                .top(safe_insets.top)
-                .right(safe_insets.right)
-                .bottom(safe_insets.bottom)
-                .left(safe_insets.left)
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .when_some(mt, |this, offset| this.mt(offset))
-                        .when_some(mr, |this, offset| this.mr(offset))
-                        .when_some(mb, |this, offset| this.mb(offset))
-                        .when_some(ml, |this, offset| this.ml(offset))
-                        .child(root.read(cx).notification.clone()),
-                ),
+            deferred(
+                div()
+                    .absolute()
+                    .top(safe_insets.top)
+                    .right(safe_insets.right)
+                    .bottom(safe_insets.bottom)
+                    .left(safe_insets.left)
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .when_some(mt, |this, offset| this.mt(offset))
+                            .when_some(mr, |this, offset| this.mr(offset))
+                            .when_some(mb, |this, offset| this.mb(offset))
+                            .when_some(ml, |this, offset| this.ml(offset))
+                            .child(notification),
+                    ),
+            )
+            .with_priority(TOAST_PRIORITY),
         )
     }
 
